@@ -1,0 +1,83 @@
+version: '3.8'
+
+services:
+  # Python FastAPI Backend (Task 1)
+  python-api:
+    build:
+      context: ./backend-python
+      dockerfile: Dockerfile
+    container_name: python-housing-api
+    ports:
+      - "8001:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./backend-python/models:/app/models
+      - ./backend-python/data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Java Spring Boot Backend
+  java-api:
+    build:
+      context: ./backend-java
+      dockerfile: Dockerfile
+    container_name: java-housing-api
+    ports:
+      - "8002:8002"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - PYTHON_API_URL=http://python-api:8000
+    depends_on:
+      python-api:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/api/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Next.js Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: housing-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_PYTHON_API_URL=http://localhost:8001
+      - NEXT_PUBLIC_JAVA_API_URL=http://localhost:8002
+    depends_on:
+      python-api:
+        condition: service_healthy
+      java-api:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Nginx for routing (optional)
+  nginx:
+    image: nginx:alpine
+    container_name: housing-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - python-api
+      - java-api
+    restart: unless-stopped
